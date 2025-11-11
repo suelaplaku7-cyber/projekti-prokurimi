@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="sq">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Regjistrim Procedurash - App</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;background:#f3f4f6;margin:0;padding:20px}
+    .wrap{max-width:1100px;margin:0 auto;background:#fff;padding:18px;border-radius:8px;box-shadow:0 6px 22px rgba(15,23,42,.06)}
+    h1{margin-top:0}
+    .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+    input,select,textarea{padding:8px;border-radius:6px;border:1px solid #e2e8f0;font-size:14px}
+    button{padding:8px 12px;border-radius:6px;border:0;background:#0b63d6;color:#fff;cursor:pointer}
+    .secondary{background:#6b7280}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{padding:8px;border:1px solid #e6edf3;font-size:13px}
+    th{background:#f8fafc}
+    .controls{display:flex;gap:8px;margin-bottom:12px;align-items:center}
+    .col-3{width:33%}
+    label{display:block;font-size:13px;margin-bottom:6px;color:#102a43}
+    textarea{min-height:60px;resize:vertical}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Regjistrim Procedurash</h1>
+
+    <div id="loginArea">
+      <h3>Hyrje për personel</h3>
+      <div class="row">
+        <input id="username" placeholder="username" />
+        <input id="password" placeholder="password" type="password" />
+        <button id="loginBtn">Hyr</button>
+        <small style="margin-left:10px;color:#666">Përdor: <strong>admin / sekret123</strong></small>
+      </div>
+      <div id="loginMsg" style="color:red;margin-top:8px"></div>
+    </div>
+
+    <div id="appArea" style="display:none">
+      <div class="controls">
+        <button id="logoutBtn" class="secondary">Dil</button>
+        <button id="exportBtn">Eksporto CSV</button>
+        <input id="searchInput" placeholder="Kërko (autoritet, objekti, nrRef)..." style="flex:1" />
+        <button id="searchBtn" class="secondary">Kërko</button>
+      </div>
+
+      <form id="procForm">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
+          <div>
+            <label>Autoriteti</label>
+            <input name="autoriteti" />
+          </div>
+          <div>
+            <label>Objekti i prokurimit</label>
+            <input name="objekti" />
+          </div>
+          <div>
+            <label>Data e shpalljes</label>
+            <input type="date" name="dataShp" />
+          </div>
+          <div>
+            <label>Nr Ref</label>
+            <input name="nrRef" />
+          </div>
+          <div>
+            <label>Fitues</label>
+            <input name="fitues" />
+          </div>
+          <div>
+            <label>Vlera fituese</label>
+            <input name="vleraFitues" />
+          </div>
+          <div style="grid-column:1/-1">
+            <label>Shënime</label>
+            <textarea name="shenime"></textarea>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <button type="button" id="createBtn">Ruaj regjistrimin</button>
+          <button type="button" id="clearBtn" class="secondary">Pastro</button>
+        </div>
+      </form>
+
+      <table id="recordsTable">
+        <thead>
+          <tr><th>#</th><th>Autoriteti</th><th>Objekti</th><th>Data shpalljes</th><th>Nr Ref</th><th>Fitues</th><th>Vlera</th><th>Veprime</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+  </div>
+
+<script>
+  const API = '';
+  const TOKEN_KEY = 'procapp_token';
+  let token = localStorage.getItem(TOKEN_KEY);
+
+  const loginArea = document.getElementById('loginArea');
+  const appArea = document.getElementById('appArea');
+  const loginMsg = document.getElementById('loginMsg');
+
+  function showApp(){ loginArea.style.display = 'none'; appArea.style.display = 'block'; }
+  function showLogin(){ loginArea.style.display = 'block'; appArea.style.display = 'none'; }
+
+  async function login(){
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    loginMsg.textContent = '';
+    try {
+      const res = await fetch('/login', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ username, password }) });
+      if(!res.ok){ loginMsg.textContent = 'Hyrje e pasakte'; return; }
+      const data = await res.json();
+      token = data.token;
+      localStorage.setItem(TOKEN_KEY, token);
+      showApp();
+      loadTable();
+    } catch(e){ loginMsg.textContent = 'Gabim serveri'; }
+  }
+  document.getElementById('loginBtn').addEventListener('click', login);
+
+  document.getElementById('logoutBtn').addEventListener('click', ()=>{ localStorage.removeItem(TOKEN_KEY); token = null; showLogin(); });
+
+  async function fetchAuth(url, opts={}){
+    opts.headers = opts.headers || {};
+    opts.headers['Content-Type'] = opts.headers['Content-Type'] || 'application/json';
+    opts.headers['Authorization'] = 'Bearer ' + token;
+    return fetch(url, opts);
+  }
+
+  async function loadTable(q=''){
+    const tbody = document.querySelector('#recordsTable tbody');
+    tbody.innerHTML = '<tr><td colspan="8">Duke ngarkuar...</td></tr>';
+    const url = '/api/procedura' + (q ? '?q='+encodeURIComponent(q) : '');
+    const res = await fetchAuth(url, { method:'GET' });
+    if(!res.ok){ tbody.innerHTML = '<tr><td colspan="8">Gabim në ngarkim</td></tr>'; return; }
+    const rows = await res.json();
+    if(!rows.length){ tbody.innerHTML = '<tr><td colspan="8">Nuk ka të dhëna</td></tr>'; return; }
+    tbody.innerHTML = rows.map((r,i) => `<tr>
+      <td>${i+1}</td>
+      <td>${escapeHtml(r.autoriteti||'')}</td>
+      <td>${escapeHtml(r.objekti||'')}</td>
+      <td>${escapeHtml(r.dataShp||'')}</td>
+      <td>${escapeHtml(r.nrRef||'')}</td>
+      <td>${escapeHtml(r.fitues||'')}</td>
+      <td>${escapeHtml(r.vleraFitues||'')}</td>
+      <td><button data-idx="${i}" class="delBtn">Fshi</button></td>
+    </tr>`).join('');
+    document.querySelectorAll('.delBtn').forEach(b => b.addEventListener('click', async ()=>{
+      if(!confirm('Fshi regjistrimin?')) return;
+      const idx = b.dataset.idx;
+      const res = await fetchAuth('/api/procedura/' + idx, { method:'DELETE' });
+      if(!res.ok){ alert('Gabim'); return; }
+      loadTable();
+    }));
+  }
+
+  document.getElementById('createBtn').addEventListener('click', async ()=>{
+    const form = document.getElementById('procForm');
+    const data = Object.fromEntries(new FormData(form).entries());
+    const res = await fetchAuth('/api/procedura', { method:'POST', body: JSON.stringify(data) });
+    if(!res.ok){ alert('Gabim në ruajtje'); return; }
+    alert('Ruajtur me sukses');
+    form.reset();
+    loadTable();
+  });
+
+  document.getElementById('searchBtn').addEventListener('click', ()=>{
+    const q = document.getElementById('searchInput').value.trim();
+    loadTable(q);
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', ()=>{
+    // trigger download
+    const a = document.createElement('a');
+    a.href = '/api/export';
+    a.click();
+  });
+
+  function escapeHtml(s){ return (s||'').toString().replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]||m)); }
+
+  // on load decide view
+  if(token) { showApp(); loadTable(); } else { showLogin(); }
+</script>
+</body>
+</html>
